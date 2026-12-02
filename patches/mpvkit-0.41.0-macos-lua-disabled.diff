@@ -1,0 +1,13 @@
+diff --git a/Sources/BuildScripts/XCFrameworkBuild/main.swift b/Sources/BuildScripts/XCFrameworkBuild/main.swift
+index 64ce009..8290a75 100644
+--- a/Sources/BuildScripts/XCFrameworkBuild/main.swift
++++ b/Sources/BuildScripts/XCFrameworkBuild/main.swift
+@@ -419,7 +419,7 @@ private class BuildMPV: BaseBuild {
+             array.append("-Dgl-cocoa=enabled")
+             array.append("-Dvideotoolbox-gl=enabled")
+             array.append("-Dvideotoolbox-pl=enabled")
+-            array.append("-Dlua=luajit")  // macos show video stats need enable 
++            array.append("-Dlua=disabled")  // Aether: Lua-free macOS (Mac App Store hardened runtime)
+         } else {
+             array.append("-Dvideotoolbox-gl=disabled")
+             array.append("-Dvideotoolbox-pl=enabled")

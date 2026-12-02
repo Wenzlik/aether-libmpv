@@ -1,0 +1,46 @@
+diff --git forkSrcPrefix/video/out/vulkan/context_moltenvk.m forkDstPrefix/video/out/vulkan/context_moltenvk.m
+index 445b907..14dc7d6 100644
+--- forkSrcPrefix/video/out/vulkan/context_moltenvk.m
++++ forkDstPrefix/video/out/vulkan/context_moltenvk.m
+@@ -26,6 +26,7 @@
+ struct priv {
+     struct mpvk_ctx vk;
+     CAMetalLayer *layer;
++    CGSize size; // drawableSize last applied to the swapchain (VO thread only)
+ };
+ 
+ static void moltenvk_uninit(struct ra_ctx *ctx)
+@@ -77,13 +78,31 @@ static bool moltenvk_reconfig(struct ra_ctx *ctx)
+ {
+     struct priv *p = ctx->priv;
+     CGSize s = p->layer.drawableSize;
+-    ra_vk_ctx_resize(ctx, s.width, s.height);
++    if (ra_vk_ctx_resize(ctx, s.width, s.height))
++        p->size = s;
+     return true;
+ }
+ 
+ static int moltenvk_control(struct ra_ctx *ctx, int *events, int request, void *arg)
+ {
+-    return VO_NOTIMPL;
++    struct priv *p = ctx->priv;
++    if (request != VOCTRL_CHECK_EVENTS)
++        return VO_NOTIMPL;
++
++    // The embedding app owns the layer and changes drawableSize (rotation,
++    // window resize) without telling mpv. Poll it once per VO loop iteration
++    // and resize the swapchain + vo->dwidth/dheight, else mpv keeps drawing
++    // the old viewport into the recreated swapchain.
++    CGSize s = p->layer.drawableSize;
++    if (s.width < 1 || s.height < 1 || CGSizeEqualToSize(s, p->size))
++        return VO_TRUE;
++    // Only a resize that took is remembered; a failed one is retried on the
++    // next iteration.
++    if (!ra_vk_ctx_resize(ctx, s.width, s.height))
++        return VO_TRUE;
++    p->size = s;
++    *events |= VO_EVENT_RESIZE;
++    return VO_TRUE;
+ }
+ 
+ const struct ra_ctx_fns ra_ctx_vulkan_moltenvk = {

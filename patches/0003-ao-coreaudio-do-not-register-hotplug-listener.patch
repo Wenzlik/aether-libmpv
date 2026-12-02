@@ -1,0 +1,100 @@
+diff --git a/audio/out/ao_coreaudio.c b/audio/out/ao_coreaudio.c
+--- a/audio/out/ao_coreaudio.c
++++ b/audio/out/ao_coreaudio.c
+@@ -455,6 +455,10 @@
+     unregister_hotplug_cb(ao);
+ }
+ 
++// Unused since the hotplug listener is no longer registered (see
++// register_hotplug_cb); kept so this patch stays a small, obvious delta
++// against upstream rather than deleting code.
++__attribute__((unused))
+ static OSStatus hotplug_cb(AudioObjectID id, UInt32 naddr,
+                            const AudioObjectPropertyAddress addr[],
+                            void *ctx)
+@@ -490,6 +494,31 @@
+     unregister_hotplug_cb(ao);
+ }
+ 
++// Aether patch: do NOT register the system-object hotplug listener.
++//
++// Upstream registers listeners on kAudioHardwarePropertyDevices and
++// kAudioHardwarePropertyDefaultOutputDevice for the WHOLE PROCESS, from plain
++// init() (not just hotplug_init), so every playback arms them. Their only
++// effects are re-resolving the current device and raising ao_hotplug_event so
++// clients can live-update `audio-device-list`. Aether never reads that
++// property and exposes no audio-device picker, so the listener buys nothing —
++// while its teardown is unfixable in practice:
++//
++// CoreAudio gives listener removal no way to synchronize with a notification
++// HAL has already captured, so a callback can land after removal returns —
++// against an ao that may already be gone. Two shipped attempts at containing
++// that both crashed in the field: the C-callback API on HAL's own queue
++// (1.0.4, EXC_BAD_ACCESS in mp_msg on HALC_ProxyNotification), then the block
++// API on a private queue with a detach barrier and the block/queue/ctx
++// deliberately leaked (1.0.5/1.0.6 — still crashed with a stale non-NULL ao
++// on io.mpv.coreaudio_hotplug while the app sat idle in the background, i.e.
++// through a path where unregister_hotplug_cb never ran to detach it).
++//
++// Not registering removes the entire failure class. The trade is that a
++// default-output change mid-playback is no longer re-resolved by mpv; the
++// AudioUnit still follows the system default, so audio keeps playing and at
++// worst a device switch wants a restart. Upstream keeps its behaviour — this
++// only applies to Aether's build.
+ static bool register_hotplug_cb(struct ao *ao)
+ {
+     struct priv *p = ao->priv;
+@@ -497,51 +526,17 @@
+     if (p->hotplug_cb_registration_times++)
+         return true;
+ 
+-    OSStatus err = noErr;
+-    for (int i = 0; i < MP_ARRAY_SIZE(hotplug_properties); i++) {
+-        AudioObjectPropertyAddress addr = {
+-            hotplug_properties[i],
+-            kAudioObjectPropertyScopeGlobal,
+-            kAudioObjectPropertyElementMain
+-        };
+-        err = AudioObjectAddPropertyListener(
+-            kAudioObjectSystemObject, &addr, hotplug_cb, (void *)ao);
+-        if (err != noErr) {
+-            char *c1 = mp_tag_str(hotplug_properties[i]);
+-            char *c2 = mp_tag_str(err);
+-            MP_ERR(ao, "failed to set device listener %s (%s)", c1, c2);
+-            goto coreaudio_error;
+-        }
+-    }
+-
+     return true;
+-
+-coreaudio_error:
+-    return false;
+ }
+ 
++// Nothing was registered (see register_hotplug_cb), so there is nothing to
++// remove — and therefore no in-flight notification to race with.
+ static void unregister_hotplug_cb(struct ao *ao)
+ {
+     struct priv *p = ao->priv;
+ 
+     if (--p->hotplug_cb_registration_times)
+         return;
+-
+-    OSStatus err = noErr;
+-    for (int i = 0; i < MP_ARRAY_SIZE(hotplug_properties); i++) {
+-        AudioObjectPropertyAddress addr = {
+-            hotplug_properties[i],
+-            kAudioObjectPropertyScopeGlobal,
+-            kAudioObjectPropertyElementMain
+-        };
+-        err = AudioObjectRemovePropertyListener(
+-            kAudioObjectSystemObject, &addr, hotplug_cb, (void *)ao);
+-        if (err != noErr) {
+-            char *c1 = mp_tag_str(hotplug_properties[i]);
+-            char *c2 = mp_tag_str(err);
+-            MP_ERR(ao, "failed to set device listener %s (%s)", c1, c2);
+-        }
+-    }
+ }
+ 
+ #define OPT_BASE_STRUCT struct priv
